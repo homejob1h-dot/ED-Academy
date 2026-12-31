@@ -1,0 +1,1313 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.uid == 'QKz5RkuoXqfg5LIcG415Wzx0nGl2' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'homejob1h@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function hasActiveEnrollment(courseId) {
+      return isSignedIn() &&
+             isValidId(courseId) &&
+             exists(/databases/$(database)/documents/enrollments/$(request.auth.uid + '_' + courseId)) &&
+             get(/databases/$(database)/documents/enrollments/$(request.auth.uid + '_' + courseId)).data.status == 'active';
+    }
+
+    function hasActiveComboAccess(comboId) {
+      return isSignedIn() &&
+             isValidId(comboId) &&
+             exists(/databases/$(database)/documents/combo_access/$(request.auth.uid + '_' + comboId)) &&
+             get(/databases/$(database)/documents/combo_access/$(request.auth.uid + '_' + comboId)).data.status == 'active';
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalCourseIdList(data, field) {
+      return !(field in data) || (data[field] is list && data[field].size() <= 20);
+    }
+
+    function isOptionalIdList(data, field, maxLen) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+             isValidTimestamp(data.grantedAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             isOptionalString(data, 'phone', 40) &&
+             isOptionalString(data, 'photoUrl', 1000) &&
+             data.role in ['student', 'admin'] &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppConfig(data) {
+      return data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
+             isOptionalString(data, 'logoUrl', 1000) &&
+             isOptionalString(data, 'welcomeTitle', 120) &&
+             isOptionalString(data, 'welcomeSubtitle', 300) &&
+             isOptionalString(data, 'headerText', 160) &&
+             data.primaryColorHex is string && data.primaryColorHex.size() >= 7 && data.primaryColorHex.size() <= 9 &&
+             data.secondaryColorHex is string && data.secondaryColorHex.size() >= 7 && data.secondaryColorHex.size() <= 9 &&
+             isOptionalString(data, 'backgroundColorHex', 9) &&
+             isOptionalString(data, 'supportEmail', 200) &&
+             isOptionalString(data, 'supportPhone', 40) &&
+             isOptionalString(data, 'website', 300) &&
+             isOptionalString(data, 'facebookUrl', 300) &&
+             isOptionalString(data, 'youtubeUrl', 300) &&
+             isOptionalString(data, 'privacyPolicy', 10000) &&
+             isOptionalString(data, 'termsConditions', 10000) &&
+             isOptionalString(data, 'aboutUs', 5000) &&
+             isOptionalString(data, 'contactUs', 2000) &&
+             (!('bannerAutoSlide' in data) || data.bannerAutoSlide is bool) &&
+             (!('bannerSlideSeconds' in data) || (data.bannerSlideSeconds is int && data.bannerSlideSeconds >= 2 && data.bannerSlideSeconds <= 30)) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidHomepageSection(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             isOptionalString(data, 'description', 300) &&
+             data.sectionType is string && data.sectionType.size() >= 1 && data.sectionType.size() <= 60 &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             data.visible is bool &&
+             data.status in ['published', 'draft'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidHomepageVersion(data) {
+      return data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+             data.snapshotText is string && data.snapshotText.size() <= 50000 &&
+             data.status in ['draft', 'published'] &&
+             isValidTimestamp(data.createdAt) &&
+             data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidBanner(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             isOptionalString(data, 'subtitle', 300) &&
+             isOptionalString(data, 'imageUrl', 1000) &&
+             isOptionalString(data, 'buttonText', 40) &&
+             isOptionalString(data, 'destination', 100) &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 200 &&
+             data.active is bool &&
+             (!('showTextOverlay' in data) || data.showTextOverlay is bool) &&
+             (!('showCtaButton' in data) || data.showCtaButton is bool) &&
+             isOptionalString(data, 'ctaBgColorHex', 9) &&
+             isOptionalString(data, 'ctaTextColorHex', 9) &&
+             isOptionalString(data, 'ctaPosition', 30) &&
+             (!('showGradient' in data) || data.showGradient is bool) &&
+             isValidOptionalNumber(data, 'gradientIntensity', 0, 1) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHomeCustomization(data) {
+      return isOptionalString(data, 'greetingTemplate', 120) &&
+             isOptionalString(data, 'greetingSubtitle', 200) &&
+             isValidOptionalNumber(data, 'greetingFontSizeSp', 14, 34) &&
+             isOptionalString(data, 'greetingColorHex', 9) &&
+             isOptionalString(data, 'subtitleColorHex', 9) &&
+             (!('showAvatar' in data) || data.showAvatar is bool) &&
+             isValidOptionalNumber(data, 'avatarSizeDp', 24, 56) &&
+             isValidOptionalNumber(data, 'searchHeightDp', 36, 64) &&
+             isOptionalString(data, 'searchPlaceholder', 120) &&
+             isOptionalString(data, 'searchIconMode', 20) &&
+             isOptionalString(data, 'searchBgColorHex', 9) &&
+             isOptionalString(data, 'searchIconColorHex', 9) &&
+             (!('status' in data) || data.status in ['draft', 'published']) &&
+             isValidOptionalNumber(data, 'navLabelSizeSp', 9, 16) &&
+             (!('navLabelBold' in data) || data.navLabelBold is bool) &&
+             isOptionalString(data, 'navLabelColorHex', 9) &&
+             isOptionalString(data, 'navActiveBgColorHex', 9) &&
+             isOptionalString(data, 'navActiveIconColorHex', 9) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidCategory(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             isOptionalString(data, 'description', 300) &&
+             isOptionalString(data, 'iconName', 60) &&
+             isOptionalString(data, 'imageUrl', 1000) &&
+             data.scope in ['library', 'course', 'both', 'notes'] &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             (!('active' in data) || data.active is bool) &&
+             (!('status' in data) || data.status in ['published', 'draft']) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCourse(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             isOptionalString(data, 'description', 5000) &&
+             data.instructor is string && data.instructor.size() >= 1 && data.instructor.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+             isOptionalString(data, 'coverUrl', 1000) &&
+             isOptionalString(data, 'homepageSectionId', 128) &&
+             (!('homepageSectionIds' in data) || (data.homepageSectionIds is list && data.homepageSectionIds.size() <= 30)) &&
+             (!('lessonCount' in data) || (data.lessonCount is int && data.lessonCount >= 0 && data.lessonCount <= 2000)) &&
+             data.price is number && data.price >= 0 && data.price <= 1000000 &&
+             isValidOptionalNumber(data, 'originalPrice', 0, 1000000) &&
+             isValidOptionalNumber(data, 'offer_price', 0, 1000000) &&
+             isOptionalString(data, 'discount_text', 60) &&
+             (!('base_students' in data) || (data.base_students is int && data.base_students >= 0 && data.base_students <= 10000000)) &&
+             (!('enrolled_count' in data) || (data.enrolled_count is int && data.enrolled_count >= 0 && data.enrolled_count <= 10000000)) &&
+             data.freeCourse is bool &&
+             (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+             (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 10000000)) &&
+             (!('featured' in data) || data.featured is bool) &&
+             (!('courseIncludes' in data) || (data.courseIncludes is list && data.courseIncludes.size() <= 50)) &&
+             data.status in ['published', 'draft'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidCourseChapter(data) {
+      return data.courseId is string && isValidId(data.courseId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             (!('status' in data) || data.status in ['published', 'draft']) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCourseLesson(data) {
+      return data.courseId is string && isValidId(data.courseId) &&
+             data.chapterId is string && isValidId(data.chapterId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.lessonType in ['video', 'pdf', 'image', 'link', 'note', 'quiz'] &&
+             isOptionalString(data, 'contentUrl', 1000) &&
+             isOptionalString(data, 'bodyText', 10000) &&
+             (!('durationMinutes' in data) || (data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 1440)) &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             data.previewFree is bool &&
+             (!('status' in data) || data.status in ['published', 'draft']) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLessonSecret(data) {
+      return data.courseId is string && isValidId(data.courseId) &&
+             data.chapterId is string && isValidId(data.chapterId) &&
+             data.contentUrl is string && data.contentUrl.size() <= 1000 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEnrollment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.courseId is string && isValidId(data.courseId) &&
+             data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 160 &&
+             data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             (!('completedLessonIds' in data) || (data.completedLessonIds is list && data.completedLessonIds.size() <= 200)) &&
+             data.status in ['active', 'pending', 'revoked'] &&
+             isOptionalString(data, 'paymentRequestId', 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBook(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.author is string && data.author.size() >= 1 && data.author.size() <= 120 &&
+             isOptionalString(data, 'description', 4000) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+             isOptionalString(data, 'coverUrl', 1000) &&
+             isOptionalString(data, 'pdfUrl', 1000) &&
+             data.permission in ['read_only', 'read_download', 'restricted', 'enrolled_only', 'paid_only'] &&
+             data.status in ['published', 'draft'] &&
+             (!('pageCount' in data) || (data.pageCount is int && data.pageCount >= 0 && data.pageCount <= 10000)) &&
+             isValidOptionalNumber(data, 'price', 0, 1000000) &&
+             isValidOptionalNumber(data, 'originalPrice', 0, 1000000) &&
+             isValidOptionalNumber(data, 'rating', 0, 5) &&
+             (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 10000000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidNoteSubject(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             isOptionalString(data, 'description', 500) &&
+             isOptionalString(data, 'imageUrl', 1000) &&
+             isOptionalString(data, 'categoryId', 128) &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             (!('active' in data) || data.active is bool) &&
+             data.status in ['published', 'draft'] &&
+             (!('accessType' in data) || data.accessType in ['free', 'paid']) &&
+             isOptionalString(data, 'linkedCourseId', 128) &&
+             isOptionalCourseIdList(data, 'linkedCourseIds') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNoteChapter(data) {
+      return data.subjectId is string && isValidId(data.subjectId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             isOptionalString(data, 'description', 500) &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             data.status in ['published', 'draft'] &&
+             (!('accessType' in data) || data.accessType in ['free', 'paid']) &&
+             isOptionalString(data, 'linkedCourseId', 128) &&
+             isOptionalCourseIdList(data, 'linkedCourseIds') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNote(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             isOptionalString(data, 'description', 2000) &&
+             isOptionalString(data, 'className', 80) &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             isOptionalString(data, 'chapter', 120) &&
+             isOptionalString(data, 'categoryId', 128) &&
+             isOptionalString(data, 'categoryName', 120) &&
+             isOptionalString(data, 'subjectId', 128) &&
+             isOptionalString(data, 'chapterId', 128) &&
+             data.noteType in ['handwritten', 'important_q', 'suggestion', 'pdf', 'image', 'text'] &&
+             (!('contentType' in data) || data.contentType in ['', 'pdf', 'image', 'text']) &&
+             isOptionalString(data, 'contentText', 20000) &&
+             isOptionalString(data, 'fileUrl', 1000) &&
+             (!('orderIndex' in data) || (data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500)) &&
+             (!('accessType' in data) || data.accessType in ['free', 'paid']) &&
+             isOptionalString(data, 'linkedCourseId', 128) &&
+             isOptionalCourseIdList(data, 'linkedCourseIds') &&
+             data.status in ['published', 'draft'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidNoteSecret(data) {
+      return data.noteId is string && isValidId(data.noteId) &&
+             isOptionalString(data, 'subjectId', 128) &&
+             isOptionalString(data, 'chapterId', 128) &&
+             isOptionalString(data, 'linkedCourseId', 128) &&
+             isOptionalCourseIdList(data, 'linkedCourseIds') &&
+             data.fileUrl is string && data.fileUrl.size() <= 1000 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMcqSection(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             isOptionalString(data, 'description', 500) &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             (!('active' in data) || data.active is bool) &&
+             data.status in ['published', 'draft'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMcqDepartment(data) {
+      return data.sectionId is string && isValidId(data.sectionId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             isOptionalString(data, 'description', 500) &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             (!('active' in data) || data.active is bool) &&
+             data.status in ['published', 'draft'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMcqSubject(data) {
+      return data.sectionId is string && isValidId(data.sectionId) &&
+             isOptionalString(data, 'departmentId', 128) &&
+             isOptionalIdList(data, 'departmentIds', 30) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             isOptionalString(data, 'description', 500) &&
+             isOptionalString(data, 'imageUrl', 1000) &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             (!('active' in data) || data.active is bool) &&
+             data.status in ['published', 'draft'] &&
+             (!('allChaptersAccessType' in data) || data.allChaptersAccessType in ['free', 'paid']) &&
+             isOptionalString(data, 'allChaptersCourseId', 128) &&
+             isOptionalCourseIdList(data, 'allChaptersCourseIds') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuiz(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             isOptionalString(data, 'chapter', 120) &&
+             isOptionalString(data, 'courseId', 128) &&
+             isOptionalString(data, 'sectionId', 128) &&
+             isOptionalString(data, 'subjectId', 128) &&
+             (!('orderIndex' in data) || (data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500)) &&
+             (!('accessType' in data) || data.accessType in ['free', 'paid']) &&
+             isOptionalString(data, 'linkedCourseId', 128) &&
+             isOptionalCourseIdList(data, 'linkedCourseIds') &&
+             (!('totalQuestions' in data) || (data.totalQuestions is int && data.totalQuestions >= 0 && data.totalQuestions <= 500)) &&
+             data.totalMarks is int && data.totalMarks >= 1 && data.totalMarks <= 10000 &&
+             data.timeLimitMinutes is int && data.timeLimitMinutes >= 1 && data.timeLimitMinutes <= 300 &&
+             data.passMarks is int && data.passMarks >= 0 && data.passMarks <= data.totalMarks &&
+             data.status in ['published', 'draft'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidQuizQuestion(data) {
+      return data.quizId is string && isValidId(data.quizId) &&
+             data.questionText is string && data.questionText.size() >= 1 && data.questionText.size() <= 1000 &&
+             data.options is list && data.options.size() == 4 && data.options[0] is string &&
+             data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3 &&
+             isOptionalString(data, 'explanation', 2000) &&
+             data.marks is int && data.marks >= 1 && data.marks <= 100 &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             isOptionalString(data, 'linkedCourseId', 128) &&
+             isOptionalCourseIdList(data, 'linkedCourseIds') &&
+             isOptionalString(data, 'topic', 120) &&
+             isOptionalString(data, 'className', 80) &&
+             isOptionalString(data, 'difficulty', 40) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuizResult(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.quizId is string && isValidId(data.quizId) &&
+             data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 160 &&
+             data.totalMarks is int && data.totalMarks >= 1 && data.totalMarks <= 10000 &&
+             data.obtainedMarks is int && data.obtainedMarks >= 0 && data.obtainedMarks <= data.totalMarks &&
+             data.correctCount is int && data.correctCount >= 0 &&
+             data.wrongCount is int && data.wrongCount >= 0 &&
+             data.unansweredCount is int && data.unansweredCount >= 0 &&
+             data.percentage is number && data.percentage >= 0 && data.percentage <= 100 &&
+             data.passed is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCertificate(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             data.courseId is string && isValidId(data.courseId) &&
+             data.courseName is string && data.courseName.size() >= 1 && data.courseName.size() <= 160 &&
+             data.certificateCode is string && data.certificateCode.size() >= 4 && data.certificateCode.size() <= 64 &&
+             data.completionDate is string && data.completionDate.size() >= 4 && data.completionDate.size() <= 40 &&
+             isOptionalString(data, 'signatureText', 120) &&
+             isOptionalString(data, 'signatureUrl', 1000) &&
+             data.status in ['active', 'revoked', 'pending'] &&
+             data.issuedBy is string && data.issuedBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentMethod(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 100 &&
+             isOptionalString(data, 'accountType', 60) &&
+             isOptionalString(data, 'instructions', 1000) &&
+             isOptionalString(data, 'logoUrl', 1000) &&
+             (!('minAmount' in data) || (data.minAmount is number && data.minAmount >= 0)) &&
+             (!('maxAmount' in data) || (data.maxAmount is number && data.maxAmount >= 0)) &&
+             data.active is bool &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 200 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             isOptionalString(data, 'studentEmail', 200) &&
+             isOptionalString(data, 'senderPhone', 40) &&
+             data.courseId is string && isValidId(data.courseId) &&
+             data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 160 &&
+             isOptionalString(data, 'methodId', 128) &&
+             data.methodName is string && data.methodName.size() >= 1 && data.methodName.size() <= 80 &&
+             data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+             isValidOptionalNumber(data, 'originalAmount', 0, 1000000) &&
+             isOptionalString(data, 'couponCode', 40) &&
+             isValidOptionalNumber(data, 'discountAmount', 0, 1000000) &&
+             data.transactionId is string && data.transactionId.size() >= 3 && data.transactionId.size() <= 120 &&
+             isOptionalString(data, 'proofUrl', 1000) &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             isOptionalString(data, 'rejectionReason', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCoupon(data) {
+      return data.code is string && data.code.size() >= 3 && data.code.size() <= 32 &&
+             data.code.matches('^[A-Z0-9_\\-]+$') &&
+             data.discountAmount is number && data.discountAmount > 0 && data.discountAmount <= 1000000 &&
+             data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 1000000 &&
+             data.usedCount is int && data.usedCount >= 0 && data.usedCount <= 1000000 &&
+             data.active is bool &&
+             isOptionalString(data, 'description', 300) &&
+             (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidAppUpdateConfig(data) {
+      return data.enabled is bool &&
+             data.campaignId is string && isValidId(data.campaignId) &&
+             isOptionalString(data, 'title', 160) &&
+             isOptionalString(data, 'description', 5000) &&
+             isOptionalString(data, 'buttonText', 60) &&
+             isOptionalString(data, 'destinationUrl', 1000) &&
+             (!('imageUrls' in data) || (data.imageUrls is list && data.imageUrls.size() <= 12)) &&
+             isOptionalString(data, 'videoUrl', 1000) &&
+             data.verificationEnabled is bool &&
+             (!('verifiedCount' in data) || (data.verifiedCount is int && data.verifiedCount >= 0 && data.verifiedCount <= 10000000)) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidAppUpdateSecret(data) {
+      return data.campaignId is string && isValidId(data.campaignId) &&
+             data.codeSalt is string && data.codeSalt.size() >= 8 && data.codeSalt.size() <= 64 &&
+             data.codeHash is string && data.codeHash.size() == 64 &&
+             data.codeHash.matches('^[a-f0-9]{64}$') &&
+             data.active is bool &&
+             isValidTimestamp(data.updatedAt) &&
+             data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidUpdateVerification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.campaignId is string && isValidId(data.campaignId) &&
+             data.verified is bool &&
+             isOptionalString(data, 'submittedCode', 64) &&
+             isValidTimestamp(data.verifiedAt);
+    }
+
+    function isValidUpdateAttempt(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.campaignId is string && isValidId(data.campaignId) &&
+             data.attempts is int && data.attempts >= 0 && data.attempts <= 1000 &&
+             (!('lockedUntilMillis' in data) || (data.lockedUntilMillis is int && data.lockedUntilMillis >= 0)) &&
+             isValidTimestamp(data.lastAttemptAt);
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+             data.category in ['announcement', 'course', 'payment', 'exam'] &&
+             data.targetUserId is string && data.targetUserId.size() <= 128 &&
+             isOptionalString(data, 'paymentRequestId', 128) &&
+             isOptionalString(data, 'studentName', 120) &&
+             isOptionalString(data, 'studentId', 128) &&
+             isOptionalString(data, 'courseName', 160) &&
+             isOptionalString(data, 'courseId', 128) &&
+             (!('amount' in data) || (data.amount is number && data.amount >= 0 && data.amount <= 1000000)) &&
+             isOptionalString(data, 'methodName', 80) &&
+             isOptionalString(data, 'senderPhone', 40) &&
+             isOptionalString(data, 'transactionId', 120) &&
+             (!('requestStatus' in data) || (data.requestStatus is string && data.requestStatus in ['', 'pending', 'approved', 'rejected'])) &&
+             (!('isReadByAdmin' in data) || data.isReadByAdmin is bool) &&
+             isValidTimestamp(data.createdAt) &&
+             data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidSavedItem(data) {
+      return data.itemType in ['course', 'book', 'note'] &&
+             data.refId is string && isValidId(data.refId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             isOptionalString(data, 'subtitle', 200) &&
+             isOptionalString(data, 'imageUrl', 1000) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReadingState(data) {
+      return data.bookId is string && isValidId(data.bookId) &&
+             data.lastPage is int && data.lastPage >= 1 && data.lastPage <= 20000 &&
+             data.totalPages is int && data.totalPages >= 1 && data.totalPages <= 20000 &&
+             data.bookmarked is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && data.actorUid == request.auth.uid &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 100 &&
+             data.target is string && data.target.size() >= 1 && data.target.size() <= 200 &&
+             isOptionalString(data, 'details', 1000) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidComboOffer(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             isOptionalString(data, 'description', 5000) &&
+             isOptionalString(data, 'thumbnailUrl', 1000) &&
+             data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 1000000 &&
+             data.offerPrice is number && data.offerPrice > 0 && data.offerPrice <= 1000000 &&
+             isOptionalString(data, 'discountText', 60) &&
+             data.status in ['active', 'inactive'] &&
+             (!('showOnHome' in data) || data.showOnHome is bool) &&
+             (!('grantFutureContent' in data) || data.grantFutureContent is bool) &&
+             (!('courseIds' in data) || (data.courseIds is list && data.courseIds.size() <= 50)) &&
+             (!('noteIds' in data) || (data.noteIds is list && data.noteIds.size() <= 100)) &&
+             (!('quizIds' in data) || (data.quizIds is list && data.quizIds.size() <= 100)) &&
+             (!('bookIds' in data) || (data.bookIds is list && data.bookIds.size() <= 100)) &&
+             (!('orderIndex' in data) || (data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 10000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidComboPurchase(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             isOptionalString(data, 'studentEmail', 200) &&
+             isOptionalString(data, 'senderPhone', 40) &&
+             data.comboId is string && isValidId(data.comboId) &&
+             data.comboTitle is string && data.comboTitle.size() >= 1 && data.comboTitle.size() <= 160 &&
+             isOptionalString(data, 'methodId', 128) &&
+             data.methodName is string && data.methodName.size() >= 1 && data.methodName.size() <= 80 &&
+             data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 1000000 &&
+             data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+             data.transactionId is string && data.transactionId.size() >= 3 && data.transactionId.size() <= 120 &&
+             isOptionalString(data, 'proofUrl', 1000) &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             isOptionalString(data, 'rejectionReason', 500) &&
+             (!('courseIds' in data) || (data.courseIds is list && data.courseIds.size() <= 50)) &&
+             (!('noteIds' in data) || (data.noteIds is list && data.noteIds.size() <= 100)) &&
+             (!('quizIds' in data) || (data.quizIds is list && data.quizIds.size() <= 100)) &&
+             (!('bookIds' in data) || (data.bookIds is list && data.bookIds.size() <= 100)) &&
+             (!('grantFutureContent' in data) || data.grantFutureContent is bool) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComboAccess(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.comboId is string && isValidId(data.comboId) &&
+             data.comboTitle is string && data.comboTitle.size() >= 1 && data.comboTitle.size() <= 160 &&
+             isOptionalString(data, 'purchaseId', 128) &&
+             (!('courseIds' in data) || (data.courseIds is list && data.courseIds.size() <= 50)) &&
+             (!('noteIds' in data) || (data.noteIds is list && data.noteIds.size() <= 100)) &&
+             (!('quizIds' in data) || (data.quizIds is list && data.quizIds.size() <= 100)) &&
+             (!('bookIds' in data) || (data.bookIds is list && data.bookIds.size() <= 100)) &&
+             (!('grantFutureContent' in data) || data.grantFutureContent is bool) &&
+             data.status in ['active', 'revoked'] &&
+             isValidTimestamp(data.grantedAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    // Trusted Admin Registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminUid) && isAdmin() && isValidAdminRecord(incoming());
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // Users (PII isolated to owner or admin; role/active strictly immutable by student)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'student' &&
+                       incoming().active == true &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'email', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'fullName', 'email', 'phone', 'photoUrl', 'role', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        (isAdmin() &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'photoUrl', 'active', 'updatedAt'])) ||
+        (isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().email == existing().email &&
+          incoming().role == existing().role &&
+          incoming().active == existing().active &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'photoUrl', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Saved Items subcollection (owner isolated)
+      match /saved_items/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+                         isValidSavedItem(incoming()) &&
+                         incoming().keys().hasAll(['itemType', 'refId', 'title', 'createdAt']) &&
+                         incoming().keys().hasOnly(['itemType', 'refId', 'title', 'subtitle', 'imageUrl', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      // Reading state & bookmarks subcollection (owner isolated)
+      match /reading_state/{bookId} {
+        allow get: if isValidId(userId) && isValidId(bookId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId) && isValidId(bookId) && isOwner(userId) &&
+                                 isValidReadingState(incoming()) &&
+                                 incoming().bookId == bookId &&
+                                 incoming().keys().hasAll(['bookId', 'lastPage', 'totalPages', 'bookmarked', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['bookId', 'lastPage', 'totalPages', 'bookmarked', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(bookId) && isOwner(userId);
+      }
+
+      // Read notification receipts (owner isolated)
+      match /read_notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(notifId) && isOwner(userId) &&
+                         incoming().keys().hasOnly(['readAt']) &&
+                         isValidTimestamp(incoming().readAt);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
+      }
+
+      // Download history (owner isolated)
+      match /downloads/{downloadId} {
+        allow get: if isValidId(userId) && isValidId(downloadId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(downloadId) && isOwner(userId) &&
+                         incoming().keys().hasAll(['bookId', 'title', 'downloadedAt']) &&
+                         incoming().keys().hasOnly(['bookId', 'title', 'fileUrl', 'downloadedAt']) &&
+                         isValidId(incoming().bookId) &&
+                         incoming().title is string && incoming().title.size() <= 160 &&
+                         isOptionalString(incoming(), 'fileUrl', 1000) &&
+                         isValidTimestamp(incoming().downloadedAt);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(downloadId) && isOwner(userId);
+      }
+    }
+
+    // Dynamic App Branding & Settings
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(configId) && isAdmin() && isValidAppConfig(incoming());
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // Independent Home Page Customization ('main' readable by signed-in students; 'draft' admin-only)
+    match /home_customization/{docId} {
+      allow get: if isValidId(docId) && isSignedIn() && (docId == 'main' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId) && isAdmin() && isValidHomeCustomization(incoming());
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // Homepage Sections
+    match /homepage_sections/{sectionId} {
+      allow get: if isValidId(sectionId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(sectionId) && isAdmin() && isValidHomepageSection(incoming());
+      allow update: if isValidId(sectionId) && isAdmin() && isValidHomepageSection(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(sectionId) && isAdmin();
+    }
+
+    // Homepage Version History (admin only)
+    match /homepage_versions/{versionId} {
+      allow get: if isValidId(versionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(versionId) && isAdmin() && isValidHomepageVersion(incoming());
+      allow update, delete: if isValidId(versionId) && isAdmin();
+    }
+
+    // Banners
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(bannerId) && isAdmin() && isValidBanner(incoming());
+      allow update: if isValidId(bannerId) && isAdmin() && isValidBanner(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+
+    // Categories
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming());
+      allow update: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    // Courses
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(courseId) && isAdmin() && isValidCourse(incoming());
+      allow update: if isValidId(courseId) && isSignedIn() && isValidCourse(incoming()) && (
+        (isAdmin() && incoming().createdAt == existing().createdAt) || (
+          existing().freeCourse == true &&
+          existing().status == 'published' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['enrolled_count']) &&
+          incoming().enrolled_count == (('enrolled_count' in existing()) ? existing().enrolled_count + 1 : 1) &&
+          !exists(/databases/$(database)/documents/enrollments/$(request.auth.uid + '_' + courseId)) &&
+          existsAfter(/databases/$(database)/documents/enrollments/$(request.auth.uid + '_' + courseId)) &&
+          getAfter(/databases/$(database)/documents/enrollments/$(request.auth.uid + '_' + courseId)).data.status == 'active' &&
+          getAfter(/databases/$(database)/documents/enrollments/$(request.auth.uid + '_' + courseId)).data.userId == request.auth.uid &&
+          getAfter(/databases/$(database)/documents/enrollments/$(request.auth.uid + '_' + courseId)).data.courseId == courseId
+        )
+      );
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    // Course Chapters
+    match /course_chapters/{chapterId} {
+      allow get: if isValidId(chapterId) && isSignedIn() && (!('status' in existing()) || existing().status == 'published' || isAdmin());
+      // Keep list query compatible with pre-existing legacy chapter documents without a `status` field.
+      allow list: if isSignedIn();
+      allow create: if isValidId(chapterId) && isAdmin() && isValidCourseChapter(incoming()) &&
+                       exists(/databases/$(database)/documents/courses/$(incoming().courseId));
+      allow update: if isValidId(chapterId) && isAdmin() && isValidCourseChapter(incoming()) &&
+                       incoming().courseId == existing().courseId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(chapterId) && isAdmin();
+    }
+
+    // Course Lessons / Content Items
+    match /course_lessons/{lessonId} {
+      allow get: if isValidId(lessonId) && isSignedIn() && (!('status' in existing()) || existing().status == 'published' || isAdmin());
+      // Keep list query compatible with pre-existing legacy lesson documents without a `status` field.
+      allow list: if isSignedIn();
+      allow create: if isValidId(lessonId) && isAdmin() && isValidCourseLesson(incoming()) &&
+                       (incoming().previewFree == true || !('contentUrl' in incoming()) || incoming().contentUrl == '') &&
+                       exists(/databases/$(database)/documents/courses/$(incoming().courseId));
+      allow update: if isValidId(lessonId) && isAdmin() && isValidCourseLesson(incoming()) &&
+                       incoming().courseId == existing().courseId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(lessonId) && isAdmin();
+    }
+
+    // Protected URLs for Paid (enrolled-only) course content items
+    match /course_lesson_secrets/{lessonId} {
+      allow get: if isValidId(lessonId) && isSignedIn() && (
+        isAdmin() ||
+        hasActiveEnrollment(existing().courseId)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        hasActiveEnrollment(resource.data.courseId)
+      );
+      allow create, update: if isValidId(lessonId) && isAdmin() && isValidLessonSecret(incoming());
+      allow delete: if isValidId(lessonId) && isAdmin();
+    }
+
+    // Enrollments: free courses can be self-enrolled by student; paid courses ONLY activated by admin!
+    match /enrollments/{enrollmentId} {
+      allow get: if isValidId(enrollmentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(enrollmentId) && isSignedIn() && isValidEnrollment(incoming()) && (
+        isAdmin() || (
+          incoming().userId == request.auth.uid &&
+          incoming().status == 'active' &&
+          incoming().progressPercent == 0 &&
+          incoming().keys().hasAll(['userId', 'courseId', 'courseTitle', 'progressPercent', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'courseId', 'courseTitle', 'progressPercent', 'completedLessonIds', 'status', 'createdAt', 'updatedAt']) &&
+          exists(/databases/$(database)/documents/courses/$(incoming().courseId)) &&
+          get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.freeCourse == true &&
+          get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.status == 'published'
+        )
+      );
+      allow update: if isValidId(enrollmentId) && isSignedIn() && isValidEnrollment(incoming()) && (
+        (isAdmin() &&
+          incoming().userId == existing().userId &&
+          incoming().courseId == existing().courseId &&
+          incoming().createdAt == existing().createdAt) ||
+        (existing().userId == request.auth.uid &&
+          existing().status == 'active' &&
+          incoming().userId == existing().userId &&
+          incoming().courseId == existing().courseId &&
+          incoming().status == existing().status &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['progressPercent', 'completedLessonIds', 'updatedAt']))
+      );
+      allow delete: if isValidId(enrollmentId) && isAdmin();
+    }
+
+    // Books
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(bookId) && isAdmin() && isValidBook(incoming());
+      allow update: if isValidId(bookId) && isAdmin() && isValidBook(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(bookId) && isAdmin();
+    }
+
+    // Note Subjects
+    match /note_subjects/{subjectId} {
+      allow get: if isValidId(subjectId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(subjectId) && isAdmin() && isValidNoteSubject(incoming());
+      allow update: if isValidId(subjectId) && isAdmin() && isValidNoteSubject(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(subjectId) && isAdmin();
+    }
+
+    // Note Chapters
+    match /note_chapters/{chapterId} {
+      allow get: if isValidId(chapterId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(chapterId) && isAdmin() && isValidNoteChapter(incoming());
+      allow update: if isValidId(chapterId) && isAdmin() && isValidNoteChapter(incoming()) &&
+                       incoming().subjectId == existing().subjectId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(chapterId) && isAdmin();
+    }
+
+    // Notes (paid note URLs strictly stay empty here and live in note_secrets)
+    match /notes/{noteId} {
+      allow get: if isValidId(noteId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(noteId) && isAdmin() && isValidNote(incoming()) &&
+                       (!('accessType' in incoming()) || incoming().accessType != 'paid' || !('fileUrl' in incoming()) || incoming().fileUrl == '');
+      allow update: if isValidId(noteId) && isAdmin() && isValidNote(incoming()) &&
+                       (!('accessType' in incoming()) || incoming().accessType != 'paid' || !('fileUrl' in incoming()) || incoming().fileUrl == '') &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(noteId) && isAdmin();
+    }
+
+    // Protected URLs for Paid Notes
+    match /note_secrets/{noteId} {
+      allow get: if isValidId(noteId) && isSignedIn() && (
+        isAdmin() ||
+        ('linkedCourseId' in existing() && existing().linkedCourseId != '' && hasActiveEnrollment(existing().linkedCourseId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        ('linkedCourseId' in resource.data && resource.data.linkedCourseId != '' && hasActiveEnrollment(resource.data.linkedCourseId))
+      );
+      allow create, update: if isValidId(noteId) && isAdmin() && isValidNoteSecret(incoming());
+      allow delete: if isValidId(noteId) && isAdmin();
+    }
+
+    // Per-Course Note Secret Index (OR-based multi-purchase access; 100% rule-provable for get & list)
+    match /note_course_secrets/{courseId}/items/{noteId} {
+      allow get: if isValidId(courseId) && isValidId(noteId) && isSignedIn() && (
+        isAdmin() || hasActiveEnrollment(courseId)
+      );
+      allow list: if isValidId(courseId) && isSignedIn() && (
+        isAdmin() || hasActiveEnrollment(courseId)
+      );
+      allow create, update: if isValidId(courseId) && isValidId(noteId) && isAdmin() && isValidNoteSecret(incoming());
+      allow delete: if isValidId(courseId) && isValidId(noteId) && isAdmin();
+    }
+
+    // MCQ Sections
+    match /mcq_sections/{sectionId} {
+      allow get: if isValidId(sectionId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(sectionId) && isAdmin() && isValidMcqSection(incoming());
+      allow update: if isValidId(sectionId) && isAdmin() && isValidMcqSection(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(sectionId) && isAdmin();
+    }
+
+    // MCQ Departments (scoped to an education level sectionId)
+    match /mcq_departments/{departmentId} {
+      allow get: if isValidId(departmentId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(departmentId) && isAdmin() && isValidMcqDepartment(incoming());
+      allow update: if isValidId(departmentId) && isAdmin() && isValidMcqDepartment(incoming()) &&
+                       incoming().sectionId == existing().sectionId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(departmentId) && isAdmin();
+    }
+
+    // MCQ Subjects
+    match /mcq_subjects/{subjectId} {
+      allow get: if isValidId(subjectId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(subjectId) && isAdmin() && isValidMcqSubject(incoming());
+      allow update: if isValidId(subjectId) && isAdmin() && isValidMcqSubject(incoming()) &&
+                       incoming().sectionId == existing().sectionId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(subjectId) && isAdmin();
+    }
+
+    // Quizzes (MCQ Chapters) & Questions
+    match /quizzes/{quizId} {
+      allow get: if isValidId(quizId) && isSignedIn() && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isValidId(quizId) && isAdmin() && isValidQuiz(incoming());
+      allow update: if isValidId(quizId) && isAdmin() && isValidQuiz(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(quizId) && isAdmin();
+    }
+
+    match /quiz_questions/{questionId} {
+      allow get: if isValidId(questionId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(questionId) && isAdmin() && isValidQuizQuestion(incoming()) &&
+                       exists(/databases/$(database)/documents/quizzes/$(incoming().quizId));
+      allow update: if isValidId(questionId) && isAdmin() && isValidQuizQuestion(incoming()) &&
+                       incoming().quizId == existing().quizId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(questionId) && isAdmin();
+    }
+
+    // Protected Questions for Paid MCQ Chapters
+    match /quiz_question_secrets/{questionId} {
+      allow get: if isValidId(questionId) && isSignedIn() && (
+        isAdmin() ||
+        ('linkedCourseId' in existing() && existing().linkedCourseId != '' && hasActiveEnrollment(existing().linkedCourseId))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        ('linkedCourseId' in resource.data && resource.data.linkedCourseId != '' && hasActiveEnrollment(resource.data.linkedCourseId))
+      );
+      allow create, update: if isValidId(questionId) && isAdmin() && isValidQuizQuestion(incoming());
+      allow delete: if isValidId(questionId) && isAdmin();
+    }
+
+    // Per-Course MCQ Question Secret Index (OR-based multi-purchase access; 100% rule-provable for get & list)
+    match /quiz_course_secrets/{courseId}/items/{questionId} {
+      allow get: if isValidId(courseId) && isValidId(questionId) && isSignedIn() && (
+        isAdmin() || hasActiveEnrollment(courseId)
+      );
+      allow list: if isValidId(courseId) && isSignedIn() && (
+        isAdmin() || hasActiveEnrollment(courseId)
+      );
+      allow create, update: if isValidId(courseId) && isValidId(questionId) && isAdmin() && isValidQuizQuestion(incoming());
+      allow delete: if isValidId(courseId) && isValidId(questionId) && isAdmin();
+    }
+
+    // Quiz Results (owner creates/reads; admin reads/manages)
+    match /quiz_results/{resultId} {
+      allow get: if isValidId(resultId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(resultId) && isSignedIn() &&
+                       isValidQuizResult(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'quizId', 'quizTitle', 'totalMarks', 'obtainedMarks', 'correctCount', 'wrongCount', 'unansweredCount', 'percentage', 'passed', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'quizId', 'quizTitle', 'totalMarks', 'obtainedMarks', 'correctCount', 'wrongCount', 'unansweredCount', 'percentage', 'passed', 'createdAt']);
+      allow update, delete: if isValidId(resultId) && isAdmin();
+    }
+
+    // Certificates (admin issues/revokes; owner reads)
+    match /certificates/{certificateId} {
+      allow get: if isValidId(certificateId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(certificateId) && isAdmin() && isValidCertificate(incoming());
+      allow update: if isValidId(certificateId) && isAdmin() && isValidCertificate(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(certificateId) && isAdmin();
+    }
+
+    // Payment Methods (admin managed; signed-in students read active methods)
+    match /payment_methods/{methodId} {
+      allow get: if isValidId(methodId) && isSignedIn() && (existing().active == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.active == true || isAdmin());
+      allow create: if isValidId(methodId) && isAdmin() && isValidPaymentMethod(incoming());
+      allow update: if isValidId(methodId) && isAdmin() && isValidPaymentMethod(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
+    // Coupons: exact-code get only for signed-in students (no scraping); full CRUD & list admin-only
+    match /coupons/{couponCode} {
+      allow get: if isValidId(couponCode) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(couponCode) && isAdmin() &&
+                       isValidCoupon(incoming()) &&
+                       incoming().code == couponCode &&
+                       incoming().usedCount == 0;
+      allow update: if isValidId(couponCode) && isAdmin() &&
+                       isValidCoupon(incoming()) &&
+                       incoming().code == existing().code &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(couponCode) && isAdmin();
+    }
+
+    // Coupon redemptions: owner can check their own redemption ID; admin manages atomically on payment approval
+    match /coupon_redemptions/{redemptionId} {
+      allow get: if isValidId(redemptionId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && redemptionId.matches('^[A-Z0-9_\\-]+_' + request.auth.uid + '_.*$')) ||
+        existing().userId == request.auth.uid
+      );
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(redemptionId) && isAdmin();
+    }
+
+    // Manual Payment Requests (students submit 'pending' matching server price or server-validated coupon discount)
+    match /payment_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId) && isSignedIn() &&
+                       isValidPaymentRequest(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       !('rejectionReason' in incoming()) &&
+                       exists(/databases/$(database)/documents/courses/$(incoming().courseId)) &&
+                       get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.status == 'published' &&
+                       get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.freeCourse == false &&
+                       (
+                         (
+                           (!('couponCode' in incoming()) || incoming().couponCode == '') &&
+                           incoming().amount == get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.price &&
+                           (!('discountAmount' in incoming()) || incoming().discountAmount == 0)
+                         ) || (
+                           'couponCode' in incoming() &&
+                           incoming().couponCode is string &&
+                           incoming().couponCode.size() >= 3 &&
+                           isValidId(incoming().couponCode) &&
+                           exists(/databases/$(database)/documents/coupons/$(incoming().couponCode)) &&
+                           get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.active == true &&
+                           get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.usedCount <
+                             get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.maxUses &&
+                           (!('expiresAt' in get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data) ||
+                             get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.expiresAt == null ||
+                             get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.expiresAt > request.time) &&
+                           !exists(/databases/$(database)/documents/coupon_redemptions/$(incoming().couponCode + '_' + request.auth.uid + '_' + incoming().courseId)) &&
+                           incoming().originalAmount == get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.price &&
+                           incoming().discountAmount == get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.discountAmount &&
+                           incoming().amount == get(/databases/$(database)/documents/courses/$(incoming().courseId)).data.price -
+                             get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.discountAmount &&
+                           incoming().amount > 0
+                         )
+                       ) &&
+                       incoming().keys().hasAll(['userId', 'studentName', 'courseId', 'courseTitle', 'methodName', 'amount', 'transactionId', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'studentName', 'studentEmail', 'senderPhone', 'courseId', 'courseTitle', 'methodId', 'methodName', 'amount', 'originalAmount', 'couponCode', 'discountAmount', 'transactionId', 'proofUrl', 'status', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(requestId) && isAdmin() &&
+                       isValidPaymentRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().courseId == existing().courseId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // Mandatory App Update Config (publicly readable 'main' for signed-in users; never contains code/hash!)
+    match /app_update_config/{docId} {
+      allow get: if isValidId(docId) && isSignedIn() && (docId == 'main' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId) && isAdmin() && isValidAppUpdateConfig(incoming());
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // App Update Verification Code Secrets (STRICTLY admin-only; students cannot read code, salt, or hash)
+    match /app_update_secrets/{campaignId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(campaignId) && isAdmin() &&
+                               isValidAppUpdateSecret(incoming()) &&
+                               incoming().campaignId == campaignId;
+      allow delete: if isValidId(campaignId) && isAdmin();
+    }
+
+    // Individual User Update Verifications (server-side salted SHA-256 verification against app_update_secrets)
+    match /update_verifications/{verificationId} {
+      allow get: if isValidId(verificationId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && verificationId.matches('^' + request.auth.uid + '_.*$')) ||
+        existing().userId == request.auth.uid
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(verificationId) && isSignedIn() && (
+        isAdmin() || (
+          isValidUpdateVerification(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().verified == true &&
+          verificationId == request.auth.uid + '_' + incoming().campaignId &&
+          'submittedCode' in incoming() &&
+          incoming().submittedCode is string &&
+          incoming().submittedCode.size() >= 1 &&
+          incoming().submittedCode.size() <= 64 &&
+          exists(/databases/$(database)/documents/app_update_config/main) &&
+          get(/databases/$(database)/documents/app_update_config/main).data.enabled == true &&
+          get(/databases/$(database)/documents/app_update_config/main).data.verificationEnabled == true &&
+          get(/databases/$(database)/documents/app_update_config/main).data.campaignId == incoming().campaignId &&
+          exists(/databases/$(database)/documents/app_update_secrets/$(incoming().campaignId)) &&
+          get(/databases/$(database)/documents/app_update_secrets/$(incoming().campaignId)).data.active == true &&
+          (
+            !exists(/databases/$(database)/documents/update_attempts/$(request.auth.uid + '_' + incoming().campaignId)) ||
+            !('lockedUntilMillis' in get(/databases/$(database)/documents/update_attempts/$(request.auth.uid + '_' + incoming().campaignId)).data) ||
+            get(/databases/$(database)/documents/update_attempts/$(request.auth.uid + '_' + incoming().campaignId)).data.lockedUntilMillis <= request.time.toMillis()
+          ) &&
+          hashing.sha256(
+            (get(/databases/$(database)/documents/app_update_secrets/$(incoming().campaignId)).data.codeSalt + ':' + incoming().submittedCode.trim().upper()).toUtf8()
+          ).toHexString().lower() ==
+            get(/databases/$(database)/documents/app_update_secrets/$(incoming().campaignId)).data.codeHash
+        )
+      );
+      allow update: if isValidId(verificationId) && isAdmin();
+      allow delete: if isValidId(verificationId) && isAdmin();
+    }
+
+    // Update Code Failed Attempts (owner reads/increments only; cannot reset own attempt counter!)
+    match /update_attempts/{attemptId} {
+      allow get: if isValidId(attemptId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && attemptId.matches('^' + request.auth.uid + '_.*$')) ||
+        existing().userId == request.auth.uid
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(attemptId) && isSignedIn() &&
+                       isValidUpdateAttempt(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       attemptId == request.auth.uid + '_' + incoming().campaignId &&
+                       incoming().attempts == 1;
+      allow update: if isValidId(attemptId) && isSignedIn() && (
+        isAdmin() || (
+          isValidUpdateAttempt(incoming()) &&
+          existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().campaignId == existing().campaignId &&
+          incoming().attempts == existing().attempts + 1 &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['attempts', 'lockedUntilMillis', 'lastAttemptAt'])
+        )
+      );
+      allow delete: if isValidId(attemptId) && isAdmin();
+    }
+
+    // Notifications (ordinary students only read '' or own UID; 'ADMIN' notifications strictly restricted to isAdmin())
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().targetUserId == '' || existing().targetUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.targetUserId == '' || resource.data.targetUserId == request.auth.uid || isAdmin());
+      allow create: if isValidId(notificationId) && isSignedIn() && isValidNotification(incoming()) && (
+        isAdmin() || (
+          incoming().targetUserId == 'ADMIN' &&
+          incoming().category == 'payment' &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().studentId == request.auth.uid &&
+          incoming().requestStatus == 'pending' &&
+          incoming().isReadByAdmin == false &&
+          'paymentRequestId' in incoming() &&
+          isValidId(incoming().paymentRequestId) &&
+          notificationId == 'payreq_' + incoming().paymentRequestId &&
+          getAfter(/databases/$(database)/documents/payment_requests/$(incoming().paymentRequestId)).data.userId == request.auth.uid &&
+          getAfter(/databases/$(database)/documents/payment_requests/$(incoming().paymentRequestId)).data.courseId == incoming().courseId &&
+          getAfter(/databases/$(database)/documents/payment_requests/$(incoming().paymentRequestId)).data.amount == incoming().amount &&
+          getAfter(/databases/$(database)/documents/payment_requests/$(incoming().paymentRequestId)).data.transactionId == incoming().transactionId &&
+          getAfter(/databases/$(database)/documents/payment_requests/$(incoming().paymentRequestId)).data.status == 'pending'
+        )
+      );
+      allow update: if isValidId(notificationId) && isAdmin() && isValidNotification(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    // Audit Logs (admin-only append & read)
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // Combo Offers (active readable by signed-in users; full CRUD admin-only)
+    match /combos/{comboId} {
+      allow get: if isValidId(comboId) && isSignedIn() && (existing().status == 'active' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'active' || isAdmin());
+      allow create: if isValidId(comboId) && isAdmin() && isValidComboOffer(incoming());
+      allow update: if isValidId(comboId) && isAdmin() && isValidComboOffer(incoming()) &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(comboId) && isAdmin();
+    }
+
+    // Combo Purchases (students submit pending matching server combo.offerPrice; only admin approves/rejects)
+    match /combo_purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(purchaseId) && isSignedIn() &&
+                       isValidComboPurchase(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       !('rejectionReason' in incoming()) &&
+                       exists(/databases/$(database)/documents/combos/$(incoming().comboId)) &&
+                       get(/databases/$(database)/documents/combos/$(incoming().comboId)).data.status == 'active' &&
+                       incoming().amount == get(/databases/$(database)/documents/combos/$(incoming().comboId)).data.offerPrice &&
+                       incoming().originalPrice == get(/databases/$(database)/documents/combos/$(incoming().comboId)).data.originalPrice;
+      allow update: if isValidId(purchaseId) && isAdmin() &&
+                       isValidComboPurchase(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().comboId == existing().comboId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'updatedAt']);
+      allow delete: if isValidId(purchaseId) && isAdmin();
+    }
+
+    // Combo Access (granted strictly by admin on payment approval; preserved even if combo is deleted)
+    match /combo_access/{accessId} {
+      allow get: if isValidId(accessId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && accessId.matches('^' + request.auth.uid + '_.*$')) ||
+        existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if isValidId(accessId) && isAdmin();
+    }
+
+    // Per-Combo Note Secret Index (server-side unlock strictly for active combo buyers or admin)
+    match /note_combo_secrets/{comboId}/items/{noteId} {
+      allow get: if isValidId(comboId) && isValidId(noteId) && isSignedIn() && (
+        isAdmin() || hasActiveComboAccess(comboId)
+      );
+      allow list: if isValidId(comboId) && isSignedIn() && (
+        isAdmin() || hasActiveComboAccess(comboId)
+      );
+      allow create, update: if isValidId(comboId) && isValidId(noteId) && isAdmin() && isValidNoteSecret(incoming());
+      allow delete: if isValidId(comboId) && isValidId(noteId) && isAdmin();
+    }
+
+    // Per-Combo MCQ Question Secret Index (server-side unlock strictly for active combo buyers or admin)
+    match /quiz_combo_secrets/{comboId}/items/{questionId} {
+      allow get: if isValidId(comboId) && isValidId(questionId) && isSignedIn() && (
+        isAdmin() || hasActiveComboAccess(comboId)
+      );
+      allow list: if isValidId(comboId) && isSignedIn() && (
+        isAdmin() || hasActiveComboAccess(comboId)
+      );
+      allow create, update: if isValidId(comboId) && isValidId(questionId) && isAdmin() && isValidQuizQuestion(incoming());
+      allow delete: if isValidId(comboId) && isValidId(questionId) && isAdmin();
+    }
+  }
+}

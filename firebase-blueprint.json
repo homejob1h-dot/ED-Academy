@@ -1,0 +1,430 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator role assignment document.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Administrator email address." },
+        "grantedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when granted." },
+        "grantedBy": { "type": "string", "description": "UID of granting admin." }
+      },
+      "required": ["email", "grantedAt", "grantedBy"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student account profile with protected role and active flags.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Dynamic branding, colors, contact info, legal pages, and slider settings.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "welcomeTitle": { "type": "string" },
+        "welcomeSubtitle": { "type": "string" },
+        "headerText": { "type": "string" },
+        "primaryColorHex": { "type": "string" },
+        "secondaryColorHex": { "type": "string" },
+        "backgroundColorHex": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "supportPhone": { "type": "string" },
+        "website": { "type": "string" },
+        "facebookUrl": { "type": "string" },
+        "youtubeUrl": { "type": "string" },
+        "privacyPolicy": { "type": "string" },
+        "termsConditions": { "type": "string" },
+        "aboutUs": { "type": "string" },
+        "contactUs": { "type": "string" },
+        "bannerAutoSlide": { "type": "boolean" },
+        "bannerSlideSeconds": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["appName", "primaryColorHex", "secondaryColorHex", "updatedAt", "updatedBy"]
+    },
+    "HomepageSection": {
+      "title": "HomepageSection",
+      "description": "Dynamic configurable homepage section definition.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "sectionType": { "type": "string" },
+        "orderIndex": { "type": "integer" },
+        "visible": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["title", "sectionType", "orderIndex", "visible", "status", "createdAt", "updatedAt", "updatedBy"]
+    },
+    "BannerItem": {
+      "title": "BannerItem",
+      "description": "Promotional slider banner item.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "buttonText": { "type": "string" },
+        "destination": { "type": "string" },
+        "orderIndex": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "orderIndex", "active", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Course and digital library category.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "iconName": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "scope": { "type": "string", "enum": ["library", "course", "both"] },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "scope", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Online course metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "instructor": { "type": "string" },
+        "category": { "type": "string" },
+        "coverUrl": { "type": "string" },
+        "lessonCount": { "type": "integer" },
+        "price": { "type": "number" },
+        "freeCourse": { "type": "boolean" },
+        "rating": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["title", "instructor", "category", "freeCourse", "price", "status", "createdAt", "updatedAt", "createdBy"]
+    },
+    "CourseChapter": {
+      "title": "CourseChapter",
+      "description": "Course chapter grouping lessons.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string" },
+        "title": { "type": "string" },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "title", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "CourseLesson": {
+      "title": "CourseLesson",
+      "description": "Lesson belonging to a course chapter.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string" },
+        "chapterId": { "type": "string" },
+        "title": { "type": "string" },
+        "lessonType": { "type": "string", "enum": ["video", "pdf", "note", "quiz"] },
+        "contentUrl": { "type": "string" },
+        "bodyText": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "orderIndex": { "type": "integer" },
+        "previewFree": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "chapterId", "title", "lessonType", "orderIndex", "previewFree", "createdAt", "updatedAt"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Student enrollment in a course with progress tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "courseId": { "type": "string" },
+        "courseTitle": { "type": "string" },
+        "progressPercent": { "type": "integer" },
+        "completedLessonIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "pending", "revoked"] },
+        "paymentRequestId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "courseId", "courseTitle", "progressPercent", "status", "createdAt", "updatedAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Digital PDF library book with permission controls.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "author": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "coverUrl": { "type": "string" },
+        "pdfUrl": { "type": "string" },
+        "permission": { "type": "string", "enum": ["read_only", "read_download", "restricted", "enrolled_only", "paid_only"] },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "pageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["title", "author", "category", "permission", "status", "createdAt", "updatedAt", "createdBy"]
+    },
+    "NoteItem": {
+      "title": "NoteItem",
+      "description": "Educational note (handwritten, PDF, image, text, suggestion).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "className": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "noteType": { "type": "string", "enum": ["handwritten", "important_q", "suggestion", "pdf", "image", "text"] },
+        "contentText": { "type": "string" },
+        "fileUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["title", "subject", "noteType", "status", "createdAt", "updatedAt", "createdBy"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "MCQ quiz definition.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "courseId": { "type": "string" },
+        "totalQuestions": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "timeLimitMinutes": { "type": "integer" },
+        "passMarks": { "type": "integer" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["title", "subject", "totalMarks", "timeLimitMinutes", "passMarks", "status", "createdAt", "updatedAt", "createdBy"]
+    },
+    "QuizQuestion": {
+      "title": "QuizQuestion",
+      "description": "Four-option multiple choice question.",
+      "type": "object",
+      "properties": {
+        "quizId": { "type": "string" },
+        "questionText": { "type": "string" },
+        "options": { "type": "array" },
+        "correctIndex": { "type": "integer" },
+        "explanation": { "type": "string" },
+        "marks": { "type": "integer" },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quizId", "questionText", "options", "correctIndex", "marks", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "QuizResult": {
+      "title": "QuizResult",
+      "description": "Student quiz attempt result.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "quizId": { "type": "string" },
+        "quizTitle": { "type": "string" },
+        "totalMarks": { "type": "integer" },
+        "obtainedMarks": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "wrongCount": { "type": "integer" },
+        "unansweredCount": { "type": "integer" },
+        "percentage": { "type": "number" },
+        "passed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "quizId", "quizTitle", "totalMarks", "obtainedMarks", "correctCount", "wrongCount", "unansweredCount", "percentage", "passed", "createdAt"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Verified course completion certificate.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "courseId": { "type": "string" },
+        "courseName": { "type": "string" },
+        "certificateCode": { "type": "string" },
+        "completionDate": { "type": "string" },
+        "signatureText": { "type": "string" },
+        "signatureUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "revoked", "pending"] },
+        "issuedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "studentName", "courseId", "courseName", "certificateCode", "completionDate", "status", "issuedBy", "createdAt", "updatedAt"]
+    },
+    "PaymentMethod": {
+      "title": "PaymentMethod",
+      "description": "Admin-configurable manual payment method.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "accountType": { "type": "string" },
+        "instructions": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "minAmount": { "type": "number" },
+        "maxAmount": { "type": "number" },
+        "active": { "type": "boolean" },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "accountNumber", "active", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "Student manual payment verification submission.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentEmail": { "type": "string" },
+        "courseId": { "type": "string" },
+        "courseTitle": { "type": "string" },
+        "methodId": { "type": "string" },
+        "methodName": { "type": "string" },
+        "amount": { "type": "number" },
+        "transactionId": { "type": "string" },
+        "proofUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rejectionReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "studentName", "courseId", "courseTitle", "methodName", "amount", "transactionId", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "In-app announcement sent to all or targeted students.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string", "enum": ["announcement", "course", "payment", "exam"] },
+        "targetUserId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["title", "body", "category", "targetUserId", "createdAt", "createdBy"]
+    },
+    "SavedItem": {
+      "title": "SavedItem",
+      "description": "User bookmarked course, book, or note.",
+      "type": "object",
+      "properties": {
+        "itemType": { "type": "string", "enum": ["course", "book", "note"] },
+        "refId": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemType", "refId", "title", "createdAt"]
+    },
+    "ReadingState": {
+      "title": "ReadingState",
+      "description": "Student bookmark and last read page for a book.",
+      "type": "object",
+      "properties": {
+        "bookId": { "type": "string" },
+        "lastPage": { "type": "integer" },
+        "totalPages": { "type": "integer" },
+        "bookmarked": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookId", "lastPage", "totalPages", "bookmarked", "updatedAt"]
+    },
+    "HomepageVersion": {
+      "title": "HomepageVersion",
+      "description": "Homepage builder snapshot for draft preview and rollback.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "snapshotText": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["label", "snapshotText", "status", "createdAt", "createdBy"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Admin operation audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "target", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Admin registry." },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles." },
+    "/users/{userId}/saved_items/{itemId}": { "schema": { "$ref": "#/entities/SavedItem" }, "description": "Saved items." },
+    "/users/{userId}/reading_state/{bookId}": { "schema": { "$ref": "#/entities/ReadingState" }, "description": "Reading state." },
+    "/app_config/{configId}": { "schema": { "$ref": "#/entities/AppConfig" }, "description": "App branding config." },
+    "/homepage_sections/{sectionId}": { "schema": { "$ref": "#/entities/HomepageSection" }, "description": "Homepage sections." },
+    "/homepage_versions/{versionId}": { "schema": { "$ref": "#/entities/HomepageVersion" }, "description": "Homepage versions." },
+    "/banners/{bannerId}": { "schema": { "$ref": "#/entities/BannerItem" }, "description": "Hero banners." },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Categories." },
+    "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Courses." },
+    "/course_chapters/{chapterId}": { "schema": { "$ref": "#/entities/CourseChapter" }, "description": "Course chapters." },
+    "/course_lessons/{lessonId}": { "schema": { "$ref": "#/entities/CourseLesson" }, "description": "Course lessons." },
+    "/enrollments/{enrollmentId}": { "schema": { "$ref": "#/entities/Enrollment" }, "description": "Enrollments." },
+    "/books/{bookId}": { "schema": { "$ref": "#/entities/Book" }, "description": "Digital library books." },
+    "/notes/{noteId}": { "schema": { "$ref": "#/entities/NoteItem" }, "description": "Educational notes." },
+    "/quizzes/{quizId}": { "schema": { "$ref": "#/entities/Quiz" }, "description": "Quizzes." },
+    "/quiz_questions/{questionId}": { "schema": { "$ref": "#/entities/QuizQuestion" }, "description": "Quiz questions." },
+    "/quiz_results/{resultId}": { "schema": { "$ref": "#/entities/QuizResult" }, "description": "Quiz results." },
+    "/certificates/{certificateId}": { "schema": { "$ref": "#/entities/Certificate" }, "description": "Certificates." },
+    "/payment_methods/{methodId}": { "schema": { "$ref": "#/entities/PaymentMethod" }, "description": "Payment methods." },
+    "/payment_requests/{requestId}": { "schema": { "$ref": "#/entities/PaymentRequest" }, "description": "Payment requests." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "Notifications." },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Audit logs." }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Ed Academy",
+  "description": "Online learning platform and digital PDF library with courses, notes, quizzes, certificates, manual payment verification, dynamic homepage builder, and admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
